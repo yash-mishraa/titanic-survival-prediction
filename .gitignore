@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# Virtual environments & local env files
+.venv/
+.venv311/
+venv/
+env/
+.env
+.env.*
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Data, model binaries, temporary experiment artifacts, logs, and generated submissions
+# (keep data/raw/ out of Git; keep reports/ and selected figures eligible for GitHub)
+data/raw/
+data/processed/
+models/
+artifacts/
+submissions/*.csv
+*.tmp
+*.log
+mlruns/
+
+# OS / IDE
+.DS_Store
+.vscode/
+.idea/
