@@ -15,12 +15,14 @@ An end-to-end, leakage-free machine learning engineering workflow for the Kaggle
 | Metric | Result | Scope & Interpretation |
 | --- | ---: | --- |
 | Nested outer-CV accuracy (Experiment B) | **82.83% ± 0.60%** | Unbiased 5×3 nested CV estimate of per-fold model-family selection (`n = 891`) |
+| Experiment A: SVM (RBF) outer CV | **83.39% ± 1.06%** | Outer 5-fold CV of inner-tuned RBF SVM on `E7` (`n = 891`) |
 | Final full-training inner-CV accuracy | **83.39% ± 1.66%** | 3-fold inner CV over all `891` training rows (`SVM (RBF)`, `C=1.0`, `gamma=0.05`) |
+| Kaggle public leaderboard | **77.511%** (`0.77511`) | External evaluation on Kaggle's public subset of `test.csv` (accepted submission; not tuned against) |
 | Training rows | **891** | Labelled historical manifest (`data/raw/train.csv`) |
 | Test rows | **418** | Unlabelled Kaggle evaluation set (`data/raw/test.csv`) |
-| Passing tests (local) | **34** | Automated `pytest` suite (`27` offline unit/reproducibility tests + `7` dataset/artifact integration tests) |
+| Passing tests (local) | **41** | Automated `pytest` suite (`34` offline unit/reproducibility tests + `7` dataset/artifact integration tests) |
 
-> **Important Distinction:** **82.83% ± 0.60%** is the unbiased nested cross-validation estimate of the complete model-family selection procedure (**Experiment B**). **83.39% ± 1.66%** is the inner cross-validation score obtained when selecting the final model on all `891` labelled observations. Neither number represents Kaggle test-set accuracy, as ground-truth test labels are withheld by Kaggle.
+> **Important Distinction:** **82.83% ± 0.60%** (**Experiment B**) is the unbiased nested CV estimate of the complete model-family selection procedure; **83.39% ± 1.06%** (**Experiment A SVM**) evaluates tuned RBF SVM across outer CV folds; **83.39% ± 1.66%** is the post-selection inner-CV score across all `891` rows; and **77.511%** (`0.77511`) is the external **Kaggle public leaderboard** score measured on Kaggle's public test split only. The public leaderboard score is **not** a generalization estimate for the entire hidden test set, and test labels remain withheld by Kaggle.
 
 ---
 
@@ -176,6 +178,31 @@ Running the Experiment B selection procedure (`StratifiedKFold(3, shuffle=True, 
 
 ---
 
+## Model Interpretability
+
+To explain the selected **RBF SVM** (`E7` pipeline) without introducing post-hoc correlation artifacts, [Milestone 10 interpretability analysis](reports/model_interpretability.md) evaluates **raw-feature permutation importance** (`n_repeats=30`, `seed=42`) strictly inside the **SVM-specific 5-fold outer CV** on held-out validation partitions (`83.39% ± 1.06%`):
+
+- **Primary driver — `Sex` (`+20.41 ± 1.83 pp`):** Rank `1` in all `5/5` folds; permuting `Sex` before feature engineering reduces held-out accuracy by ~20.4 percentage points.
+- **Secondary signals — `SibSp` (`+3.73 ± 1.04 pp`), `Name` (`+3.64 ± 1.58 pp`), `Parch` (`+1.82 ± 1.30 pp`):** Positive in `5/5` folds via `FamilySize`/`IsAlone`/`FamilySizeGroup`, `TitleGroup`, and `ConditionalAgeImputer`.
+- **Active vs. excluded zero-importance signals (`Age` `+0.55 ± 0.12 pp`, `Fare` `+0.50 ± 0.62 pp`, `Pclass` `+0.01 ± 0.20 pp`, `Embarked` `0.00 pp`, `Cabin`/`Ticket` excluded):** `Pclass` and `Embarked` *are* consumed by `E7`, where correlated features (`Fare`, `TitleGroup`, `Sex`) and wide SVM margins result in near-zero / zero binary boundary flips under single-column permutation; by contrast, **`Cabin` and `Ticket` are explicitly excluded from `E7`** (`ColumnTransformer` drops both), serving as exact `0.00 pp` controls.
+- **SHAP omitted by design:** `TreeExplainer` does not apply to RBF SVM, `shap` is outside pinned `requirements.txt`, and model-agnostic perturbation across deterministically linked `E7` features (`Sex` ↔ `TitleGroup`, `SibSp`/`Parch` ↔ `FamilySize`) generates impossible passenger profiles; full rationale is documented in [`reports/model_interpretability.md`](reports/model_interpretability.md).
+
+![RBF SVM Mean Raw-Feature Permutation Importance](reports/figures/26_svm_permutation_importance_mean.png)
+
+---
+
+## Generalization Analysis
+
+[Milestone 10 generalization analysis](reports/generalization_analysis.md) examines why the external **Kaggle public leaderboard score (`77.511%` / `0.77511`)** differs from internal CV scores (`82.83%–83.39%`) without tuning or peeking at hidden test labels:
+
+- **Distinct evaluation scopes:** Experiment B (`82.83% ± 0.60%`) estimates the per-fold family-selection procedure; Experiment A SVM (`83.39% ± 1.06%`) evaluates SVM outer CV (`82.02%–84.83%` across folds); final inner CV (`83.39% ± 1.66%`) selects `(C=1.0, gamma=0.05)` across all `891` rows; and **`77.511%` is the single-point public leaderboard score** on Kaggle's undisclosed public test subset, **not** an overall hidden test-set generalization guarantee.
+- **Small-sample uncertainty (no causal claim on the gap):** For `891` training rows, SVM outer CV has `±1.06 pp` fold SD (nominal correlated-fold SE `±0.47 pp`) and a descriptive pooled OOF binomial SE of `±1.25 pp` (descriptive 95% Wilson CI `[80.80%, 85.69%]`, not a fully calibrated generalization confidence interval due to overlapping training folds). Because Kaggle's actual public/private split size `n_public` is undisclosed, test-side binomial CIs (such as illustrative `n = 418` or `n = 209` scenarios in the report) are illustrative only, and finite-sample variance cannot be separated from undisclosed subsetting or outcome differences without hidden test labels.
+- **Subgroup error structure & observable input differences:** SVM OOF errors (`58 FP`, `90 FN`) concentrate asymmetrically in `male`/`Mr` False Negatives (`79 FN / 1 FP`) and `female`/`Miss`/`Mrs` False Positives (`57 FP / 5 FN`), while unlabelled `test.csv` (`n = 418`) exhibits modest predictor shifts (`Embarked=C` `+5.55 pp`, `TitleGroup=Mrs` `+3.08 pp`, `Embarked=S` `-7.69 pp`) whose impact on test accuracy cannot be separated from sampling noise without true test labels.
+
+![CV Regimes vs Kaggle Public Leaderboard](reports/figures/29_cv_vs_kaggle_generalization_comparison.png)
+
+---
+
 ## Repository Structure
 
 ```text
@@ -197,7 +224,9 @@ titanic/
 │   ├── feature_engineering_ablation.md
 │   ├── model_selection_nested_cv.md
 │   ├── final_model_and_submission.md
-│   └── figures/                # 25 publication-quality figures (01..25)
+│   ├── model_interpretability.md
+│   ├── generalization_analysis.md
+│   └── figures/                # 30 publication-quality figures (01..30)
 ├── src/
 │   └── titanic/
 │       ├── __init__.py
@@ -208,14 +237,18 @@ titanic/
 │       ├── baseline.py
 │       ├── ablation.py
 │       ├── model_selection.py
-│       └── final_training.py
+│       ├── final_training.py
+│       ├── interpretability.py
+│       └── generalization.py
 ├── submissions/                # Generated Kaggle submission.csv (git-ignored)
 ├── tests/
 │   ├── test_bootstrap.py
 │   ├── test_baseline_pipeline.py
 │   ├── test_feature_engineering.py
 │   ├── test_model_selection.py
-│   └── test_final_training.py
+│   ├── test_final_training.py
+│   ├── test_interpretability.py
+│   └── test_generalization.py
 ├── .gitignore
 ├── pytest.ini
 ├── README.md
@@ -274,6 +307,8 @@ PYTHONPATH=src python -m titanic.baseline
 PYTHONPATH=src python -m titanic.ablation
 PYTHONPATH=src python -m titanic.model_selection
 PYTHONPATH=src python -m titanic.final_training
+PYTHONPATH=src python -m titanic.interpretability
+PYTHONPATH=src python -m titanic.generalization
 ```
 
 ---
@@ -292,7 +327,7 @@ PYTHONPATH=src python -m titanic.final_training
 
 Tests are separated via markers defined in [`pytest.ini`](pytest.ini) (`--strict-markers`) so a fresh repository clone can be verified without committing raw Kaggle CSVs or binary model artifacts:
 
-- **Offline unit & reproducibility tests (`27` tests, no external files):** Use deterministic synthetic fixtures to verify feature transformations, `E0`/`E5`/`E7` pipeline construction, fold-local preprocessing, BLAS-free `LogisticRegression` consistency, nested CV outer-validation isolation, deterministic artifact reload, submission schema validation, and `estimator.predict()` consistency.
+- **Offline unit & reproducibility tests (`34` tests, no external files):** Use deterministic synthetic fixtures to verify feature transformations, `E0`/`E5`/`E7` pipeline construction, fold-local preprocessing, BLAS-free `LogisticRegression` consistency, nested CV outer-validation isolation, deterministic artifact reload, submission schema validation, `estimator.predict()` consistency, permutation importance structure/isolation, and generalization uncertainty/distribution checks.
 - **Dataset-dependent integration tests (`@pytest.mark.dataset`, `6` tests):** Verify local workspace scaffolding, raw Kaggle CSV contracts, and exact baseline/ablation/nested-CV behavior on `data/raw/train.csv`.
 - **Artifact integration test (`@pytest.mark.artifacts`, `@pytest.mark.dataset`, `1` test):** Reloads `artifacts/final_model.joblib` in a fresh Python subprocess and verifies exact agreement with `submissions/submission.csv` on `data/raw/test.csv`.
 
@@ -315,6 +350,7 @@ Test modules:
 - **Feature engineering (`tests/test_feature_engineering.py`):** `TitleExtractor`, `FamilyFeatureExtractor`, `CabinFeatureExtractor`, `FareFeatureExtractor`, `TicketPrefixExtractor`, fold-isolated `TicketGroupSizeTransformer`, 4-tier `ConditionalAgeImputer`, `clone` compatibility, and exact `E0` baseline reproduction on both synthetic and Kaggle data.
 - **Nested CV (`tests/test_model_selection.py`):** `FarePerPersonExtractor`, nested OOF coverage/reproducibility (synthetic and Kaggle), outer-validation isolation from inner search, inner-only candidate selection, and instrumented Experiment B per-fold model-family selection tests.
 - **Final training & submission (`tests/test_final_training.py`):** End-to-end inner-CV selection (including `SVM (RBF)`), metadata completeness, `joblib` reload determinism, strict `estimator.predict()` usage over `predict_proba >= 0.50`, controlled Platt-scaling disagreement detection, submission schema validation, and local production artifact verification (`artifacts`, `dataset`).
+- **Interpretability & generalization (`tests/test_interpretability.py`, `tests/test_generalization.py`):** Raw-column permutation importance structure/determinism, strict held-out validation isolation (`load_test_data` guarded), missing/invalid column error handling, Wilson confidence intervals, observable predictor shift checks without test labels, and synthetic figure/report generation.
 
 ---
 
