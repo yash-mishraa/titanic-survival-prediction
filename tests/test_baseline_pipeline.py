@@ -93,9 +93,7 @@ def test_preprocessing_pipeline_fits_and_predicts() -> None:
     assert set(np.unique(preds)).issubset({0, 1})
 
 
-def test_cv_produces_five_folds_one_oof_per_row_and_is_reproducible() -> None:
-    df = load_training_data()
-    X, y = split_features_target(df)
+def _assert_five_fold_cv_reproducible(X: pd.DataFrame, y: pd.Series) -> None:
     cv = build_cv_splitter(n_splits=5, random_state=RANDOM_STATE)
 
     run1 = evaluate_models_cv(X, y, build_baseline_models(random_state=RANDOM_STATE), cv)
@@ -108,6 +106,19 @@ def test_cv_produces_five_folds_one_oof_per_row_and_is_reproducible() -> None:
         assert set(np.unique(r1["oof_predictions"])).issubset({0, 1})
         assert np.allclose(r1["fold_accuracies"], r2["fold_accuracies"])
         assert np.array_equal(r1["oof_predictions"], r2["oof_predictions"])
+
+
+def test_synthetic_cv_produces_five_folds_one_oof_per_row_and_is_reproducible() -> None:
+    df = _make_sample_df(50)
+    X, y = split_features_target(df)
+    _assert_five_fold_cv_reproducible(X, y)
+
+
+@pytest.mark.dataset
+def test_cv_produces_five_folds_one_oof_per_row_and_is_reproducible() -> None:
+    df = load_training_data()
+    X, y = split_features_target(df)
+    _assert_five_fold_cv_reproducible(X, y)
 
 
 def test_evaluate_model_cv_rejects_incomplete_or_overlapping_splits() -> None:
@@ -207,10 +218,7 @@ def test_no_validation_data_leaks_into_fold_preprocessing() -> None:
     assert val_scaled[0, 0] == pytest.approx((10000.0 - 15.0) / 5.0)
 
 
-def test_logistic_regression_numerical_stability_and_rf_reproducibility() -> None:
-    """Verify LogisticRegression outputs match BLAS-free arithmetic and RF stays deterministic."""
-    df = load_training_data()
-    X, y = split_features_target(df)
+def _assert_lr_numerical_stability_and_rf_reproducibility(X: pd.DataFrame, y: pd.Series) -> None:
     cv = build_cv_splitter(n_splits=5, random_state=RANDOM_STATE)
     splits = list(cv.split(X, y))
 
@@ -251,3 +259,18 @@ def test_logistic_regression_numerical_stability_and_rf_reproducibility() -> Non
     )[0]
     assert np.array_equal(rf_run1["oof_predictions"], rf_run2["oof_predictions"])
     assert rf_run1["mean_accuracy"] == pytest.approx(rf_run2["mean_accuracy"])
+
+
+def test_synthetic_lr_numerical_stability_and_rf_reproducibility() -> None:
+    """Verify BLAS-free LogisticRegression consistency and RF determinism on synthetic data."""
+    df = _make_sample_df(50)
+    X, y = split_features_target(df)
+    _assert_lr_numerical_stability_and_rf_reproducibility(X, y)
+
+
+@pytest.mark.dataset
+def test_logistic_regression_numerical_stability_and_rf_reproducibility() -> None:
+    """Verify LogisticRegression outputs match BLAS-free arithmetic and RF stays deterministic."""
+    df = load_training_data()
+    X, y = split_features_target(df)
+    _assert_lr_numerical_stability_and_rf_reproducibility(X, y)

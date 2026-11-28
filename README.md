@@ -1,6 +1,7 @@
 # Titanic Survival Prediction
 
 [![Python 3.11](https://img.shields.io/badge/Python-3.11.18-3776AB?logo=python&logoColor=white)](https://www.python.org/downloads/release/python-31118/)
+[![CI](https://github.com/yash-mishraa/titanic-survival-prediction/actions/workflows/ci.yml/badge.svg)](https://github.com/yash-mishraa/titanic-survival-prediction/actions/workflows/ci.yml)
 [![scikit-learn 1.6.1](https://img.shields.io/badge/scikit--learn-1.6.1-F7931E?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/1.6/)
 [![XGBoost 2.1.4](https://img.shields.io/badge/XGBoost-2.1.4-189FDD)](https://xgboost.readthedocs.io/)
 [![Kaggle Competition](https://img.shields.io/badge/Kaggle-Titanic-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/competitions/titanic)
@@ -17,7 +18,7 @@ An end-to-end, leakage-free machine learning engineering workflow for the Kaggle
 | Final full-training inner-CV accuracy | **83.39% ± 1.66%** | 3-fold inner CV over all `891` training rows (`SVM (RBF)`, `C=1.0`, `gamma=0.05`) |
 | Training rows | **891** | Labelled historical manifest (`data/raw/train.csv`) |
 | Test rows | **418** | Unlabelled Kaggle evaluation set (`data/raw/test.csv`) |
-| Passing tests | **29** | Automated `pytest` suite covering leakage isolation, serialization, and submission invariants |
+| Passing tests (local) | **34** | Automated `pytest` suite (`27` offline unit/reproducibility tests + `7` dataset/artifact integration tests) |
 
 > **Important Distinction:** **82.83% ± 0.60%** is the unbiased nested cross-validation estimate of the complete model-family selection procedure (**Experiment B**). **83.39% ± 1.66%** is the inner cross-validation score obtained when selecting the final model on all `891` labelled observations. Neither number represents Kaggle test-set accuracy, as ground-truth test labels are withheld by Kaggle.
 
@@ -179,6 +180,9 @@ Running the Experiment B selection procedure (`StratifiedKFold(3, shuffle=True, 
 
 ```text
 titanic/
+├── .github/
+│   └── workflows/
+│       └── ci.yml              # GitHub Actions CI (offline synthetic test suite)
 ├── artifacts/                  # Serialized model & metadata JSON (git-ignored, reproducible)
 ├── data/
 │   ├── processed/              # Reserved for processed datasets (git-ignored)
@@ -213,6 +217,7 @@ titanic/
 │   ├── test_model_selection.py
 │   └── test_final_training.py
 ├── .gitignore
+├── pytest.ini
 ├── README.md
 └── requirements.txt
 ```
@@ -226,8 +231,8 @@ Verified on **macOS** with **Python 3.11.18**:
 1. **Clone the repository and install system prerequisites (macOS):**
 
 ```bash
-git clone https://github.com/yash-mishraa/Titanic.git
-cd Titanic
+git clone https://github.com/yash-mishraa/titanic-survival-prediction.git
+cd titanic-survival-prediction
 brew install python@3.11 libomp
 ```
 
@@ -240,23 +245,29 @@ python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-3. **Download and place the Kaggle Titanic datasets in `data/raw/`:**
+3. **Run the offline CI-equivalent tests (works on a fresh clone without Kaggle CSVs):**
+
+```bash
+PYTHONPATH=src pytest -v -m "not dataset and not artifacts"
+```
+
+4. **Download and place the Kaggle Titanic datasets in `data/raw/` (for full local reproduction):**
 
 Download `train.csv`, `test.csv`, and `gender_submission.csv` from the [Kaggle Titanic Data page](https://www.kaggle.com/competitions/titanic/data) and place them under `data/raw/`.
 
-4. **Run the automated test suite:**
+5. **Run the full local test suite (after placing raw CSVs and running workflows):**
 
 ```bash
 pytest -v
 ```
 
-5. **Execute the EDA notebook (optional):**
+6. **Execute the EDA notebook (optional):**
 
 ```bash
 jupyter nbconvert --to notebook --execute --inplace notebooks/01_data_exploration.ipynb
 ```
 
-6. **Run the end-to-end Python workflows:**
+7. **Run the end-to-end Python workflows:**
 
 ```bash
 PYTHONPATH=src python -m titanic.baseline
@@ -279,13 +290,31 @@ PYTHONPATH=src python -m titanic.final_training
 
 ## Testing
 
-The test suite passes **`29 / 29` tests** (`pytest -v`):
+Tests are separated via markers defined in [`pytest.ini`](pytest.ini) (`--strict-markers`) so a fresh repository clone can be verified without committing raw Kaggle CSVs or binary model artifacts:
 
-- **Bootstrap & dataset contracts (`tests/test_bootstrap.py`):** Directory layout and raw Kaggle CSV schema/ID alignment.
-- **Baseline & numerical audit (`tests/test_baseline_pipeline.py`):** Feature exclusion, missing-value & unseen-category handling, OOF uniqueness, reproducibility, fold-isolation leakage checks, and BLAS-free `LogisticRegression` numerical verification (`1e-12` tolerance).
-- **Feature engineering (`tests/test_feature_engineering.py`):** `TitleExtractor`, `FamilyFeatureExtractor`, `CabinFeatureExtractor`, `FareFeatureExtractor`, `TicketPrefixExtractor`, fold-isolated `TicketGroupSizeTransformer`, 4-tier `ConditionalAgeImputer`, `clone` compatibility, and exact `E0` baseline reproduction.
-- **Nested CV (`tests/test_model_selection.py`):** `FarePerPersonExtractor`, nested OOF coverage/reproducibility, outer-validation isolation from inner search, inner-only candidate selection, and instrumented Experiment B per-fold model-family selection tests.
-- **Final training & submission (`tests/test_final_training.py`):** End-to-end inner-CV selection, metadata completeness, fresh-subprocess `joblib` reload equivalence, strict `estimator.predict()` usage over `predict_proba >= 0.50`, controlled Platt-scaling disagreement detection, and submission schema validation.
+- **Offline unit & reproducibility tests (`27` tests, no external files):** Use deterministic synthetic fixtures to verify feature transformations, `E0`/`E5`/`E7` pipeline construction, fold-local preprocessing, BLAS-free `LogisticRegression` consistency, nested CV outer-validation isolation, deterministic artifact reload, submission schema validation, and `estimator.predict()` consistency.
+- **Dataset-dependent integration tests (`@pytest.mark.dataset`, `6` tests):** Verify local workspace scaffolding, raw Kaggle CSV contracts, and exact baseline/ablation/nested-CV behavior on `data/raw/train.csv`.
+- **Artifact integration test (`@pytest.mark.artifacts`, `@pytest.mark.dataset`, `1` test):** Reloads `artifacts/final_model.joblib` in a fresh Python subprocess and verifies exact agreement with `submissions/submission.csv` on `data/raw/test.csv`.
+
+**Local & CI commands:**
+
+```bash
+# Offline CI-equivalent suite (matches .github/workflows/ci.yml; no Kaggle CSVs required)
+PYTHONPATH=src pytest -v -m "not dataset and not artifacts"
+
+# Full local suite (requires data/raw/*.csv; run after python -m titanic.final_training for artifact check)
+pytest -v
+```
+
+**GitHub Actions CI ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)):** Runs on `push` and `pull_request` targeting `main` (plus `workflow_dispatch`) on `ubuntu-latest` with Python `3.11`, installs pinned packages from `requirements.txt`, sets `PYTHONPATH=src`, and runs the offline test suite (`-m "not dataset and not artifacts"`) with `contents: read` permissions and zero Kaggle credentials.
+
+Test modules:
+
+- **Bootstrap & dataset contracts (`tests/test_bootstrap.py`):** Tracked repository layout (offline) plus local workspace directories and raw Kaggle CSV schema/ID alignment (`dataset`).
+- **Baseline & numerical audit (`tests/test_baseline_pipeline.py`):** Feature exclusion, missing-value & unseen-category handling, OOF uniqueness, reproducibility, fold-isolation leakage checks, and BLAS-free `LogisticRegression` numerical verification (`1e-12` tolerance) on both synthetic and Kaggle data.
+- **Feature engineering (`tests/test_feature_engineering.py`):** `TitleExtractor`, `FamilyFeatureExtractor`, `CabinFeatureExtractor`, `FareFeatureExtractor`, `TicketPrefixExtractor`, fold-isolated `TicketGroupSizeTransformer`, 4-tier `ConditionalAgeImputer`, `clone` compatibility, and exact `E0` baseline reproduction on both synthetic and Kaggle data.
+- **Nested CV (`tests/test_model_selection.py`):** `FarePerPersonExtractor`, nested OOF coverage/reproducibility (synthetic and Kaggle), outer-validation isolation from inner search, inner-only candidate selection, and instrumented Experiment B per-fold model-family selection tests.
+- **Final training & submission (`tests/test_final_training.py`):** End-to-end inner-CV selection (including `SVM (RBF)`), metadata completeness, `joblib` reload determinism, strict `estimator.predict()` usage over `predict_proba >= 0.50`, controlled Platt-scaling disagreement detection, submission schema validation, and local production artifact verification (`artifacts`, `dataset`).
 
 ---
 

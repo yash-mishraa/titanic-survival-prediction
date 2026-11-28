@@ -188,8 +188,7 @@ def test_all_custom_transformers_are_clone_compatible_and_preserve_dataframes() 
             assert col in out.columns
 
 
-def test_engineered_pipelines_no_nans_no_target_access_and_reproduce_e0_baseline() -> None:
-    raw_df = load_training_data()
+def _assert_engineered_pipelines_and_e0_equivalence(raw_df: pd.DataFrame) -> None:
     X, y = split_raw_features_target(raw_df)
     assert "Survived" not in X.columns
     assert "PassengerId" not in X.columns
@@ -230,3 +229,31 @@ def test_engineered_pipelines_no_nans_no_target_access_and_reproduce_e0_baseline
 
     assert np.allclose(e0_res["fold_accuracies"], m2_res["fold_accuracies"])
     assert np.array_equal(e0_res["oof_predictions"], m2_res["oof_predictions"])
+
+
+def test_synthetic_engineered_pipelines_no_nans_and_reproduce_e0_baseline() -> None:
+    n_rows = 40
+    rng = np.random.default_rng(RANDOM_STATE)
+    titles = ["Mr", "Mrs", "Miss", "Master", "Dr"]
+    raw_df = pd.DataFrame(
+        {
+            "PassengerId": np.arange(1, n_rows + 1),
+            "Survived": np.tile([0, 1], n_rows // 2),
+            "Pclass": rng.choice([1, 2, 3], size=n_rows),
+            "Name": [f"Person, {titles[i % len(titles)]}. {i}" for i in range(n_rows)],
+            "Sex": rng.choice(["male", "female"], size=n_rows),
+            "Age": np.where(np.arange(n_rows) % 4 == 0, np.nan, rng.uniform(4, 65, size=n_rows)),
+            "SibSp": rng.integers(0, 3, size=n_rows),
+            "Parch": rng.integers(0, 2, size=n_rows),
+            "Ticket": [f"PC {1000 + (i % 7)}" for i in range(n_rows)],
+            "Fare": np.where(np.arange(n_rows) == 0, np.nan, rng.uniform(7, 120, size=n_rows)),
+            "Cabin": [None if i % 2 == 0 else f"C{i}" for i in range(n_rows)],
+            "Embarked": [None if i == 1 else val for i, val in enumerate(rng.choice(["S", "C", "Q"], size=n_rows))],
+        }
+    )
+    _assert_engineered_pipelines_and_e0_equivalence(raw_df)
+
+
+@pytest.mark.dataset
+def test_engineered_pipelines_no_nans_no_target_access_and_reproduce_e0_baseline() -> None:
+    _assert_engineered_pipelines_and_e0_equivalence(load_training_data())

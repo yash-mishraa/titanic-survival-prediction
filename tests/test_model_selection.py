@@ -44,11 +44,9 @@ def test_fare_per_person_extractor_and_clone() -> None:
     assert np.isnan(out.loc[8, "FarePerPerson"])
 
 
-def test_nested_cv_oof_coverage_and_reproducibility() -> None:
-    raw_df = load_training_data()
-    X, y = split_raw_features_target(raw_df)
-    outer_splits = list(build_cv_splitter(n_splits=5, random_state=RANDOM_STATE).split(X, y))
-    inner_cv = StratifiedKFold(n_splits=INNER_N_SPLITS, shuffle=True, random_state=INNER_RANDOM_STATE)
+def _assert_nested_cv_oof_and_clone(X: pd.DataFrame, y: pd.Series, n_outer: int, n_inner: int) -> None:
+    outer_splits = list(build_cv_splitter(n_splits=n_outer, random_state=RANDOM_STATE).split(X, y))
+    inner_cv = StratifiedKFold(n_splits=n_inner, shuffle=True, random_state=INNER_RANDOM_STATE)
 
     lr_cand = next(c for c in build_candidate_search_specs(RANDOM_STATE) if c.name == "Logistic Regression")
     e7_spec = get_e7_spec()
@@ -56,8 +54,8 @@ def test_nested_cv_oof_coverage_and_reproducibility() -> None:
     run1 = evaluate_nested_cv_candidate(lr_cand, e7_spec, X, y, outer_splits, inner_cv, RANDOM_STATE)
     run2 = evaluate_nested_cv_candidate(lr_cand, e7_spec, X, y, outer_splits, inner_cv, RANDOM_STATE)
 
-    assert len(run1["outer_fold_accuracies"]) == 5
-    assert len(run1["inner_scores_per_fold"]) == 5
+    assert len(run1["outer_fold_accuracies"]) == n_outer
+    assert len(run1["inner_scores_per_fold"]) == n_outer
     assert len(run1["oof_predictions"]) == len(y)
     assert set(np.unique(run1["oof_predictions"])).issubset({0, 1})
     assert np.all((run1["oof_probabilities"] >= 0.0) & (run1["oof_probabilities"] <= 1.0))
@@ -67,8 +65,39 @@ def test_nested_cv_oof_coverage_and_reproducibility() -> None:
     assert np.allclose(run1["oof_probabilities"], run2["oof_probabilities"])
 
     # Verify selected pipeline is clone-compatible
-    cloned_best = clone(run1["fitted_estimators"][0]).fit(X.iloc[:100], y.iloc[:100])
-    assert cloned_best.predict(X.iloc[100:110]).shape == (10,)
+    fit_n = min(100, len(X) - 10)
+    cloned_best = clone(run1["fitted_estimators"][0]).fit(X.iloc[:fit_n], y.iloc[:fit_n])
+    assert cloned_best.predict(X.iloc[fit_n : fit_n + 10]).shape == (10,)
+
+
+def test_synthetic_nested_cv_oof_coverage_and_reproducibility() -> None:
+    n_rows = 48
+    rng = np.random.default_rng(RANDOM_STATE)
+    raw_df = pd.DataFrame(
+        {
+            "PassengerId": np.arange(1, n_rows + 1),
+            "Survived": np.tile([0, 1], n_rows // 2),
+            "Pclass": rng.choice([1, 2, 3], size=n_rows),
+            "Name": [f"Person, {'Mrs' if i % 2 == 0 else 'Mr'}. {i}" for i in range(n_rows)],
+            "Sex": ["female" if i % 2 == 0 else "male" for i in range(n_rows)],
+            "Age": np.where(np.arange(n_rows) % 5 == 0, np.nan, rng.uniform(8, 60, size=n_rows)),
+            "SibSp": rng.integers(0, 3, size=n_rows),
+            "Parch": rng.integers(0, 2, size=n_rows),
+            "Ticket": [f"T{i}" for i in range(n_rows)],
+            "Fare": rng.uniform(10, 100, size=n_rows),
+            "Cabin": [np.nan] * n_rows,
+            "Embarked": rng.choice(["S", "C", "Q"], size=n_rows),
+        }
+    )
+    X, y = split_raw_features_target(raw_df)
+    _assert_nested_cv_oof_and_clone(X, y, n_outer=3, n_inner=2)
+
+
+@pytest.mark.dataset
+def test_nested_cv_oof_coverage_and_reproducibility() -> None:
+    raw_df = load_training_data()
+    X, y = split_raw_features_target(raw_df)
+    _assert_nested_cv_oof_and_clone(X, y, n_outer=5, n_inner=INNER_N_SPLITS)
 
 
 def test_no_outer_validation_data_enters_inner_model_selection() -> None:

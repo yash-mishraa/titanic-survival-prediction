@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -19,19 +20,28 @@ from titanic import (
 
 def test_project_directories_exist() -> None:
     expected = [
-        DATA_RAW_DIR,
-        DATA_PROCESSED_DIR,
         PROJECT_ROOT / "notebooks",
         PROJECT_ROOT / "src" / "titanic",
-        MODELS_DIR,
         REPORTS_FIGURES_DIR,
-        SUBMISSIONS_DIR,
         PROJECT_ROOT / "tests",
     ]
     for directory in expected:
-        assert directory.is_dir(), f"Missing directory: {directory}"
+        assert directory.is_dir(), f"Missing tracked directory: {directory}"
 
 
+@pytest.mark.dataset
+def test_local_workspace_directories_exist() -> None:
+    expected = [
+        DATA_RAW_DIR,
+        DATA_PROCESSED_DIR,
+        MODELS_DIR,
+        SUBMISSIONS_DIR,
+    ]
+    for directory in expected:
+        assert directory.is_dir(), f"Missing local workspace directory: {directory}"
+
+
+@pytest.mark.dataset
 def test_raw_datasets_contract() -> None:
     train_path = DATA_RAW_DIR / "train.csv"
     test_path = DATA_RAW_DIR / "test.csv"

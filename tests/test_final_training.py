@@ -14,7 +14,7 @@ from sklearn.svm import SVC
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from titanic import ARTIFACTS_DIR, SUBMISSIONS_DIR
+from titanic import ARTIFACTS_DIR, DATA_RAW_DIR, SUBMISSIONS_DIR
 from titanic.data import RANDOM_STATE, load_test_data, select_raw_features
 from titanic.final_training import (
     CLASSIFICATION_RULE,
@@ -88,6 +88,15 @@ def test_final_selection_artifact_reload_and_deterministic_submission(tmp_path: 
             estimator=RandomForestClassifier(random_state=RANDOM_STATE, n_jobs=1),
             search_type="grid",
             param_space={"classifier__n_estimators": [50], "classifier__max_depth": [3]},
+            n_configs=1,
+            space_size=1,
+        ),
+        CandidateSearchSpec(
+            name="SVM (RBF)",
+            scale_numeric=True,
+            estimator=SVC(kernel="rbf", probability=True, random_state=RANDOM_STATE),
+            search_type="grid",
+            param_space={"classifier__C": [1.0], "classifier__gamma": [0.05]},
             n_configs=1,
             space_size=1,
         ),
@@ -186,12 +195,20 @@ def test_detects_svc_predict_vs_probability_threshold_disagreement() -> None:
     assert disagreements > 0
 
 
+@pytest.mark.artifacts
+@pytest.mark.dataset
 def test_real_serialized_artifact_reloads_in_fresh_process_and_matches_submission() -> None:
     model_path = ARTIFACTS_DIR / "final_model.joblib"
     meta_path = ARTIFACTS_DIR / "final_model_metadata.json"
     sub_path = SUBMISSIONS_DIR / "submission.csv"
-    if not model_path.is_file() or not sub_path.is_file() or not meta_path.is_file():
-        pytest.skip("Run `python -m titanic.final_training` before verifying production artifacts.")
+    test_csv_path = DATA_RAW_DIR / "test.csv"
+    if (
+        not model_path.is_file()
+        or not sub_path.is_file()
+        or not meta_path.is_file()
+        or not test_csv_path.is_file()
+    ):
+        pytest.skip("Run `python -m titanic.final_training` with Kaggle CSVs before verifying production artifacts.")
 
     parsed_meta = json.loads(meta_path.read_text(encoding="utf-8"))
     assert parsed_meta["classification_rule"] == "estimator.predict"
