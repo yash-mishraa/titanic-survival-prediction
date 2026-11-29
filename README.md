@@ -5,8 +5,15 @@
 [![scikit-learn 1.6.1](https://img.shields.io/badge/scikit--learn-1.6.1-F7931E?logo=scikit-learn&logoColor=white)](https://scikit-learn.org/1.6/)
 [![XGBoost 2.1.4](https://img.shields.io/badge/XGBoost-2.1.4-189FDD)](https://xgboost.readthedocs.io/)
 [![Kaggle Competition](https://img.shields.io/badge/Kaggle-Titanic-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/competitions/titanic)
+[![Kaggle Notebook](https://img.shields.io/badge/Kaggle-Notebook-20BEFF?logo=kaggle&logoColor=white)](https://www.kaggle.com/code/meowshra/titanic-survival-prediction)
 
 An end-to-end, leakage-free machine learning engineering workflow for the Kaggle [Titanic — Machine Learning from Disaster](https://www.kaggle.com/competitions/titanic) competition. Given passenger manifest attributes (`Pclass`, `Name`, `Sex`, `Age`, `SibSp`, `Parch`, `Ticket`, `Fare`, `Cabin`, `Embarked`), the task is a **supervised binary classification** problem predicting whether each passenger survived (`1`) or did not survive (`0`), evaluated using classification accuracy.
+
+---
+
+## Companion Kaggle Notebook
+
+The companion [Kaggle notebook — Titanic Survival Prediction](https://www.kaggle.com/code/meowshra/titanic-survival-prediction) presents the competition workflow in an executable, notebook-first format, including dataset exploration, visual analysis, feature engineering, model evaluation, threshold analysis, and permutation-importance interpretation. The repository remains the source for the modular Python implementation, reproducible workflows, reports, and automated tests.
 
 ---
 
